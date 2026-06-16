@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/L.Control.Locate.min.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <link rel="stylesheet" href="css/leaflet-measure.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        </style>
+        <title></title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/L.Control.Locate.min.js"></script>
+        <script src="js/multi-style-layer.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="js/leaflet-measure.js"></script>
+        <script src="data/PERUMAHANDUKU_2.js"></script>
+        <script src="data/PIPA_3.js"></script>
+        <script src="data/TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4.js"></script>
+        <script>
+        var highlightLayer;
+        function highlightFeature(e) {
+            highlightLayer = e.target;
+            highlightLayer.openPopup();
+        }
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:28, minZoom:1
+        })
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/qgis2web/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        L.control.locate({locateOptions: {maxZoom: 19}}).addTo(map);
+        var measureControl = new L.Control.Measure({
+            position: 'topleft',
+            primaryLengthUnit: 'meters',
+            secondaryLengthUnit: 'kilometers',
+            primaryAreaUnit: 'sqmeters',
+            secondaryAreaUnit: 'hectares'
+        });
+        measureControl.addTo(map);
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].innerHTML = '';
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].className += ' fas fa-ruler';
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+            if (bounds_group.getLayers().length) {
+                map.fitBounds(bounds_group.getBounds());
+            }
+        }
+        map.createPane('pane_GoogleSatellite_0');
+        map.getPane('pane_GoogleSatellite_0').style.zIndex = 400;
+        var layer_GoogleSatellite_0 = L.tileLayer('https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+            pane: 'pane_GoogleSatellite_0',
+            opacity: 1.0,
+            attribution: '<a href="https://www.google.at/permissions/geoguidelines/attr-guide.html">Map data ©2015 Google</a>',
+            minZoom: 1,
+            maxZoom: 28,
+            minNativeZoom: 0,
+            maxNativeZoom: 20
+        });
+        layer_GoogleSatellite_0;
+        map.addLayer(layer_GoogleSatellite_0);
+        map.createPane('pane_PERUMKORPRI_1');
+        map.getPane('pane_PERUMKORPRI_1').style.zIndex = 401;
+        var img_PERUMKORPRI_1 = 'data/PERUMKORPRI_1.png';
+        var img_bounds_PERUMKORPRI_1 = [[-7.449991955657497,110.21438869700812],[-7.4467329042397195,110.21780391772934]];
+        var layer_PERUMKORPRI_1 = new L.imageOverlay(img_PERUMKORPRI_1,
+                                              img_bounds_PERUMKORPRI_1,
+                                              {pane: 'pane_PERUMKORPRI_1'});
+        bounds_group.addLayer(layer_PERUMKORPRI_1);
+        map.addLayer(layer_PERUMKORPRI_1);
+        function pop_PERUMAHANDUKU_2(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['id'] !== null ? autolinker.link(String(feature.properties['id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NAMPEL'] !== null ? autolinker.link(String(feature.properties['NAMPEL']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ALAMAT'] !== null ? autolinker.link(String(feature.properties['ALAMAT']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['GOLONGAN'] !== null ? autolinker.link(String(feature.properties['GOLONGAN']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['STATUS'] !== null ? autolinker.link(String(feature.properties['STATUS']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_PERUMAHANDUKU_2_0(feature) {
+            switch(String(feature.properties['GOLONGAN'])) {
+                case 'DOMESTIK':
+                    return {
+                pane: 'pane_PERUMAHANDUKU_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(229,74,213,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'NON DOMESTIK':
+                    return {
+                pane: 'pane_PERUMAHANDUKU_2',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(213,123,23,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_PERUMAHANDUKU_2');
+        map.getPane('pane_PERUMAHANDUKU_2').style.zIndex = 402;
+        map.getPane('pane_PERUMAHANDUKU_2').style['mix-blend-mode'] = 'normal';
+        var layer_PERUMAHANDUKU_2 = new L.geoJson(json_PERUMAHANDUKU_2, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_PERUMAHANDUKU_2',
+            layerName: 'layer_PERUMAHANDUKU_2',
+            pane: 'pane_PERUMAHANDUKU_2',
+            onEachFeature: pop_PERUMAHANDUKU_2,
+            style: style_PERUMAHANDUKU_2_0,
+        });
+        bounds_group.addLayer(layer_PERUMAHANDUKU_2);
+        map.addLayer(layer_PERUMAHANDUKU_2);
+        function pop_PIPA_3(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['id'] !== null ? autolinker.link(String(feature.properties['id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['DIAMETER'] !== null ? autolinker.link(String(feature.properties['DIAMETER']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['TGL PASANG'] !== null ? autolinker.link(String(feature.properties['TGL PASANG']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['TH PASANG'] !== null ? autolinker.link(String(feature.properties['TH PASANG']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['KEDALAMAN'] !== null ? autolinker.link(String(feature.properties['KEDALAMAN']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['JENIS JAR'] !== null ? autolinker.link(String(feature.properties['JENIS JAR']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['JENIS PIPA'] !== null ? autolinker.link(String(feature.properties['JENIS PIPA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['PANJANG'] !== null ? autolinker.link(String(feature.properties['PANJANG']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_PIPA_3_0(feature) {
+            switch(String(feature.properties['DIAMETER'])) {
+                case '32':
+                    return {
+                pane: 'pane_PIPA_3',
+                opacity: 1,
+                color: 'rgba(8,186,201,1.0)',
+                dashArray: '',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 2.0,
+                fillOpacity: 0,
+                interactive: true,
+            }
+                    break;
+                case '63':
+                    return {
+                pane: 'pane_PIPA_3',
+                opacity: 1,
+                color: 'rgba(157,222,52,1.0)',
+                dashArray: '',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 2.0,
+                fillOpacity: 0,
+                interactive: true,
+            }
+                    break;
+                case '90':
+                    return {
+                pane: 'pane_PIPA_3',
+                opacity: 1,
+                color: 'rgba(224,5,22,1.0)',
+                dashArray: '',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 2.0,
+                fillOpacity: 0,
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        function style_PIPA_3_1(feature) {
+            switch(String(feature.properties['DIAMETER'])) {
+                case '32':
+                    return {
+                pane: 'pane_PIPA_3',
+                interactive: true,
+            }
+                    break;
+                case '63':
+                    return {
+                pane: 'pane_PIPA_3',
+                interactive: true,
+            }
+                    break;
+                case '90':
+                    return {
+                pane: 'pane_PIPA_3',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        function style_PIPA_3_2(feature) {
+            switch(String(feature.properties['DIAMETER'])) {
+                case '32':
+                    return {
+                pane: 'pane_PIPA_3',
+                interactive: true,
+            }
+                    break;
+                case '63':
+                    return {
+                pane: 'pane_PIPA_3',
+                interactive: true,
+            }
+                    break;
+                case '90':
+                    return {
+                pane: 'pane_PIPA_3',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_PIPA_3');
+        map.getPane('pane_PIPA_3').style.zIndex = 403;
+        map.getPane('pane_PIPA_3').style['mix-blend-mode'] = 'normal';
+        var layer_PIPA_3 = new L.geoJson.multiStyle(json_PIPA_3, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_PIPA_3',
+            layerName: 'layer_PIPA_3',
+            pane: 'pane_PIPA_3',
+            onEachFeature: pop_PIPA_3,
+            styles: [style_PIPA_3_0,style_PIPA_3_1,style_PIPA_3_2,]
+        });
+        bounds_group.addLayer(layer_PIPA_3);
+        map.addLayer(layer_PIPA_3);
+        function pop_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Deployment'] !== null ? autolinker.link(String(feature.properties['Deployment']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Enumerator'] !== null ? autolinker.link(String(feature.properties['Enumerator']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Status'] !== null ? autolinker.link(String(feature.properties['Status']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Response Code'] !== null ? autolinker.link(String(feature.properties['Response Code']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Drafted On'] !== null ? autolinker.link(String(feature.properties['Drafted On']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Submitted On'] !== null ? autolinker.link(String(feature.properties['Submitted On']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Draft Name'] !== null ? autolinker.link(String(feature.properties['Draft Name']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Last Modified On'] !== null ? autolinker.link(String(feature.properties['Last Modified On']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Last Modified By'] !== null ? autolinker.link(String(feature.properties['Last Modified By']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Approval Level'] !== null ? autolinker.link(String(feature.properties['Approval Level']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Rejection message'] !== null ? autolinker.link(String(feature.properties['Rejection message']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Number of Rejections'] !== null ? autolinker.link(String(feature.properties['Number of Rejections']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Number of Edits'] !== null ? autolinker.link(String(feature.properties['Number of Edits']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['IP Address'] !== null ? autolinker.link(String(feature.properties['IP Address']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Nama Surveyor'] !== null ? autolinker.link(String(feature.properties['Nama Surveyor']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Kelas'] !== null ? autolinker.link(String(feature.properties['Kelas']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Kelompok'] !== null ? autolinker.link(String(feature.properties['Kelompok']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Nama Pelanggan'] !== null ? autolinker.link(String(feature.properties['Nama Pelanggan']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ID Pelanggan'] !== null ? autolinker.link(String(feature.properties['ID Pelanggan']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Alamat'] !== null ? autolinker.link(String(feature.properties['Alamat']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Merek Water Meter'] !== null ? autolinker.link(String(feature.properties['Merek Water Meter']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Merek Water Meter (Lain (silakan spesifikasikan sesuai di lapangan)) - specify'] !== null ? autolinker.link(String(feature.properties['Merek Water Meter (Lain (silakan spesifikasikan sesuai di lapangan)) - specify']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Kondisi Water Meter'] !== null ? autolinker.link(String(feature.properties['Kondisi Water Meter']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Kondisi Water Meter (Lain (silakan spesifikasikan sesuai di lapangan)) - specify'] !== null ? autolinker.link(String(feature.properties['Kondisi Water Meter (Lain (silakan spesifikasikan sesuai di lapangan)) - specify']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Angka Stan Water Meter'] !== null ? autolinker.link(String(feature.properties['Angka Stan Water Meter']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Foto Water Meter Jarak Dekat'] !== null ? autolinker.link(String(feature.properties['Foto Water Meter Jarak Dekat']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Foto Water Meter Jarak jauh'] !== null ? autolinker.link(String(feature.properties['Foto Water Meter Jarak jauh']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Foto Rumah Pelanggan'] !== null ? autolinker.link(String(feature.properties['Foto Rumah Pelanggan']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Titik Koordinat Water Meter / Rumah Pelanggan (latitude)'] !== null ? autolinker.link(String(feature.properties['Titik Koordinat Water Meter / Rumah Pelanggan (latitude)']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Titik Koordinat Water Meter / Rumah Pelanggan (longitude)'] !== null ? autolinker.link(String(feature.properties['Titik Koordinat Water Meter / Rumah Pelanggan (longitude)']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Titik Koordinat Water Meter / Rumah Pelanggan (method)'] !== null ? autolinker.link(String(feature.properties['Titik Koordinat Water Meter / Rumah Pelanggan (method)']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Titik Koordinat Water Meter / Rumah Pelanggan (administrative region)'] !== null ? autolinker.link(String(feature.properties['Titik Koordinat Water Meter / Rumah Pelanggan (administrative region)']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Titik Koordinat Water Meter / Rumah Pelanggan (accuracy)'] !== null ? autolinker.link(String(feature.properties['Titik Koordinat Water Meter / Rumah Pelanggan (accuracy)']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Titik Koordinat Water Meter / Rumah Pelanggan (altitude)'] !== null ? autolinker.link(String(feature.properties['Titik Koordinat Water Meter / Rumah Pelanggan (altitude)']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Catatan'] !== null ? autolinker.link(String(feature.properties['Catatan']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4_0() {
+            return {
+                pane: 'pane_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4',
+                radius: 8.0,
+                opacity: 1,
+                color: 'rgba(247,225,55,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(250,255,57,1.0)',
+                interactive: true,
+            }
+        }
+        map.createPane('pane_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4');
+        map.getPane('pane_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4').style.zIndex = 404;
+        map.getPane('pane_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4').style['mix-blend-mode'] = 'normal';
+        var layer_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4 = new L.geoJson(json_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4',
+            layerName: 'layer_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4',
+            pane: 'pane_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4',
+            onEachFeature: pop_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4);
+        map.addLayer(layer_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4);
+        var overlaysTree = [
+            {label: '<img src="legend/TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4.png" /> TUGAS SURVEI KONDISI WATER METER PELANGGAN PDAM DI PERUMAHAN DUKU 2026-06-15', layer: layer_TUGASSURVEIKONDISIWATERMETERPELANGGANPDAMDIPERUMAHANDUKU20260615_4},
+            {label: 'PIPA<br /><table><tr><td style="text-align: center;"><img src="legend/PIPA_3_32mm10.png" /></td><td>32 mm (1")</td></tr><tr><td style="text-align: center;"><img src="legend/PIPA_3_63mm21.png" /></td><td>63 mm (2")</td></tr><tr><td style="text-align: center;"><img src="legend/PIPA_3_90mm32.png" /></td><td>90 mm (3")</td></tr></table>', layer: layer_PIPA_3},
+            {label: 'PERUMAHAN DUKU<br /><table><tr><td style="text-align: center;"><img src="legend/PERUMAHANDUKU_2_DOMESTIK0.png" /></td><td>DOMESTIK</td></tr><tr><td style="text-align: center;"><img src="legend/PERUMAHANDUKU_2_NONDOMESTIK1.png" /></td><td>NON DOMESTIK</td></tr></table>', layer: layer_PERUMAHANDUKU_2},
+            {label: "PERUM KORPRI", layer: layer_PERUMKORPRI_1},
+            {label: "Google Satellite", layer: layer_GoogleSatellite_0},]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: true,
+        });
+        lay.addTo(map);
+        setBounds();
+        var i = 0;
+        layer_PIPA_3.eachLayer(function(layer) {
+            var context = {
+                feature: layer.feature,
+                variables: {}
+            };
+            layer.bindTooltip((exp_label_PIPA_3_eval_expression(context) !== null?String('<div style="color: #00fff6; font-size: 5pt; font-family: \'Open Sans\', sans-serif;">' + exp_label_PIPA_3_eval_expression(context)) + '</div>':''), {permanent: true, offset: [-0, -16], className: 'css_PIPA_3'});
+            labels.push(layer);
+            totalMarkers += 1;
+              layer.added = true;
+              addLabel(layer, i);
+              i++;
+        });
+        L.ImageOverlay.include({
+            getBounds: function () {
+                return this._bounds;
+            }
+        });
+        resetLabels([layer_PERUMAHANDUKU_2,layer_PIPA_3]);
+        map.on("zoomend", function(){
+            resetLabels([layer_PERUMAHANDUKU_2,layer_PIPA_3]);
+        });
+        map.on("layeradd", function(){
+            resetLabels([layer_PERUMAHANDUKU_2,layer_PIPA_3]);
+        });
+        map.on("layerremove", function(){
+            resetLabels([layer_PERUMAHANDUKU_2,layer_PIPA_3]);
+        });
+        </script>        
+    </body>
+</html>
